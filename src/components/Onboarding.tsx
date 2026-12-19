@@ -52,23 +52,23 @@ const REGIONS: Array<{
 const FEATURES = [
   {
     icon: ShieldCheck,
-    title: "Official Bitwarden CLI",
-    text: "All encryption, syncing and key derivation stays inside the bundled bw binary.",
+    title: "End-to-end encrypted",
+    text: "Powered by the official Bitwarden engine for zero-knowledge encryption and syncing.",
   },
   {
     icon: Fingerprint,
-    title: "Windows Hello quick unlock",
-    text: "Gate a DPAPI-sealed credential behind your PIN, fingerprint or face.",
+    title: "Fast Windows unlock",
+    text: "Unlock quickly with a 6-digit PIN or Windows Hello.",
   },
   {
     icon: ClipboardCheck,
     title: "Self-clearing clipboard",
-    text: "Copied secrets are verified and scrubbed on a timer you control.",
+    text: "Copied secrets are wiped automatically on a timer you control.",
   },
   {
     icon: Monitor,
     title: "Screen-capture protection",
-    text: "WDA_EXCLUDEFROMCAPTURE hides the vault from recorders and snipping tools.",
+    text: "Hides the vault from screen recorders, shares, and snipping tools.",
   },
 ];
 
@@ -299,31 +299,29 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
     >
       <div className="pointer-events-none absolute left-1/2 top-[-240px] h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-lemon/[0.09] blur-[130px]" />
 
-      <div className="relative z-10 my-auto grid w-full max-w-[1020px] grid-cols-1 overflow-hidden rounded-[26px] border border-white/[0.09] glass shadow-panel lg:grid-cols-[1fr_1.1fr]">
+      <div className="relative z-10 my-auto grid w-full max-w-[480px] grid-cols-1 overflow-hidden rounded-[24px] border border-white/[0.09] glass shadow-panel md:max-w-[880px] md:grid-cols-[0.95fr_1.05fr]">
         {/* ---------------------------------------------------------------- */}
         {/* Brand / feature panel                                             */}
         {/* ---------------------------------------------------------------- */}
-        <div className="relative hidden flex-col justify-between overflow-hidden p-8 lg:flex">
+        <div className="relative hidden flex-col justify-between overflow-hidden p-6 md:flex">
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-lemon/[0.10] via-transparent to-[#7dd3fc]/[0.04]" />
           <div className="pointer-events-none absolute -left-24 bottom-[-120px] h-[320px] w-[320px] rounded-full bg-lemon/[0.08] blur-[90px]" />
 
           <div className="relative">
             <div className="inline-flex items-center gap-2 rounded-full border border-lemon/20 bg-lemon/[0.07] px-3 py-1 text-[11px] font-medium text-lemon">
               <Sparkles className="h-3 w-3" />
-              Bitwarden CLI {versions.bw ? `v${versions.bw}` : "bundled"}
+              Bitwarden Desktop
             </div>
-            <h1 className="mt-6 text-[34px] font-semibold leading-[1.08] tracking-[-0.035em] text-slate-50">
+            <h1 className="mt-5 text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] text-slate-50">
               Passwords, squeezed
               <br />
               <span className="text-gradient">fresh on Windows.</span>
             </h1>
-            <p className="mt-4 max-w-[360px] text-[13.5px] leading-relaxed text-slate-400">
-              Lemonade is a fast, frameless desktop client for your Bitwarden account. The official{" "}
-              <span className="mono text-slate-300">bw</span> engine does the cryptography and syncing –
-              Lemonade makes it sweet to use.
+            <p className="mt-3 max-w-[340px] text-[13px] leading-relaxed text-slate-400">
+              Lemonade is a fast, native desktop client for your Bitwarden or Vaultwarden account.
             </p>
 
-            <ul className="mt-8 space-y-4">
+            <ul className="mt-6 space-y-3.5">
               {FEATURES.map((feature) => {
                 const Icon = feature.icon;
                 return (
@@ -343,16 +341,16 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
             </ul>
           </div>
 
-          <div className="relative mt-8 flex items-center gap-2 border-t border-hairline pt-5 text-[11px] text-slate-500">
+          <div className="relative mt-6 flex items-center gap-2 border-t border-hairline pt-4 text-[11px] text-slate-500">
             <LockKeyhole className="h-3.5 w-3.5 text-emerald-300/80" />
-            Local bw profile: <span className="mono text-slate-400">%APPDATA%\Lemonade\bwdata</span>
+            Zero-knowledge vault · isolated local profile
           </div>
         </div>
 
         {/* ---------------------------------------------------------------- */}
         {/* Form panel                                                        */}
         {/* ---------------------------------------------------------------- */}
-        <div className="relative border-l border-hairline/0 bg-[#0E1116]/40 p-7 sm:p-8 lg:border-l lg:border-l-hairline">
+        <div className="relative border-l border-hairline/0 bg-[#0E1116]/40 p-6 sm:p-7 md:border-l md:border-l-hairline">
           {/* Step indicator */}
           <div className="mb-7 flex items-center gap-2 text-[11.5px] font-medium">
             <button
@@ -412,15 +410,14 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
                 exit={{ opacity: 0, x: -14 }}
                 transition={{ duration: 0.2 }}
                 onSubmit={handleConfigure}
-                className="flex min-h-[430px] flex-col"
+                className="flex min-h-[380px] flex-col"
               >
                 <div>
                   <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-50">
                     Connect your vault
                   </h2>
                   <p className="mt-1.5 text-[13px] leading-relaxed text-slate-400">
-                    Choose where your encrypted vault lives. Lemonade configures the bundled Bitwarden
-                    CLI with <span className="mono text-slate-300">bw config server</span>.
+                    Choose where your encrypted vault is hosted.
                   </p>
                 </div>
 
@@ -561,7 +558,7 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 14 }}
                 transition={{ duration: 0.2 }}
-                className="flex min-h-[430px] flex-col"
+                className="flex min-h-[380px] flex-col"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -569,8 +566,7 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
                       Sign in to Bitwarden
                     </h2>
                     <p className="mt-1.5 text-[13px] leading-relaxed text-slate-400">
-                      Authenticate once with the bundled CLI. After this, Lemonade keeps a local session
-                      that only unlocks on this PC.
+                      Sign in once to set up your encrypted session on this PC.
                     </p>
                   </div>
                   <button
@@ -765,10 +761,7 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
                             className="h-10"
                           />
                         </Field>
-                        <Field
-                          label="Master password"
-                          hint="Passed to bw login through an environment variable (--passwordenv), never as a command-line argument."
-                        >
+                        <Field label="Master password">
                           <TextInput
                             type={showPassword ? "text" : "password"}
                             value={password}
@@ -810,8 +803,7 @@ export function Onboarding({ vault, versions, onStatusChange }: OnboardingProps)
                           Sign in
                         </Button>
                         <p className="mt-3 text-center text-[11px] leading-relaxed text-slate-500">
-                          Your master password travels only via environment variable to the local{" "}
-                          <span className="mono">bw</span> CLI and is zeroized in Rust when sign-in finishes.
+                          Your master password never leaves encrypted local authentication.
                         </p>
                       </div>
                     </form>

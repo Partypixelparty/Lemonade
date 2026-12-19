@@ -23,7 +23,7 @@ Lemonade does **not** re-implement cryptography, vault syncing, or TOTP algorith
 
 ### Key Features
 
-- **3-Way Unlock Screen** — Unlock your vault with your **PIN** (4–16 digits), **Master Password**, or **Windows Hello** (fingerprint, face, or Windows PIN via `UserConsentVerifier`).
+- **Single Active Unlock Method** — Choose between **Master Password**, a **6-Digit PIN** (with individual visible digit boxes), or **Windows Hello** (fingerprint, face, or Windows PIN). Only one unlock method is active at a time.
 - **3-Pane Vault Workspace** — Customizable sidebar (collapsible icon rail, Favorites, Types, Folders, inline Password/Passphrase Generator), virtualized item list (`@tanstack/react-virtual`), and a detailed inspector.
 - **Full Lossless CRUD** — Create, edit, favorite, and delete Logins (multiple URIs with match rules, passwords, TOTP secrets), Cards, Identities, Secure Notes, and Custom Fields without dropping server metadata (`reprompt`, `collectionIds`, `attachments`, `passwordHistory`, linked fields).
 - **Live TOTP Authenticator Ring** — 30-second countdown ring powered by `GET /object/totp/:id` from the local `bw` service.
@@ -68,8 +68,8 @@ Lemonade does **not** re-implement cryptography, vault syncing, or TOTP algorith
 | **Master password handling** | Passed to `bw login` via `BW_MASTER_PASSWORD` (`--passwordenv`), never in process arguments, and wrapped in `Zeroizing<String>` in Rust. |
 | **Local sidecar protection** | `bw serve` binds `127.0.0.1` on an ephemeral port kept in Rust `AppState` (`no_proxy()` set). Before every request (including `POST /unlock`), Rust queries `GetExtendedTcpTable` to verify the listening socket belongs to the spawned `bw.exe` PID, defeating TOCTOU port-hijack races. *(Note: upstream `bw serve` has no HTTP bearer auth, so other processes running under the same Windows user can still reach loopback while unlocked; locking sends `POST /lock` and exit kills the child.)* |
 | **Windows Hello quick unlock** | Strictly opt-in and can only be enabled after `UserConsentVerifier` verification. Seals the master password with Windows DPAPI (`CryptProtectData`, current-user scope) to `%APPDATA%\Lemonade\quickunlock.bin`. |
-| **PIN quick unlock** | Optional 4–16 digit PIN derives a 50,000-round salted SHA-256 entropy key (`BCryptGenRandom` salt) mixed into DPAPI (`pinunlock.bin`) alongside a DPAPI-sealed failure counter (`pinunlock.fail`). 5 consecutive wrong attempts or missing/altered state wipe the PIN. |
-| **DPAPI local tradeoff** | Both Hello and PIN blobs rely on current-user Windows DPAPI. Malware running inside your unlocked Windows session as the same user can invoke DPAPI directly or brute-force short PINs offline. Use a 6+ digit PIN or stick to your master password on untrusted/shared machines. |
+| **PIN quick unlock** | Optional 6-digit PIN derives a 50,000-round salted SHA-256 entropy key (`BCryptGenRandom` salt) mixed into DPAPI (`pinunlock.bin`) alongside a DPAPI-sealed failure counter (`pinunlock.fail`). 5 consecutive wrong attempts or missing/altered state wipe the PIN. |
+| **DPAPI local tradeoff** | Both Hello and PIN blobs rely on current-user Windows DPAPI. Malware running inside your unlocked Windows session as the same user can invoke DPAPI directly or brute-force PINs offline, so leave quick unlock off on untrusted/shared machines. |
 | **Clipboard scrubbing** | Overwrites the clipboard with an empty string only if the SHA-256 digest still matches the copied secret. *(Windows Clipboard History / Cloud Clipboard may still retain entries if enabled at the OS level.)* |
 | **External URLs & servers** | Self-hosted server URLs require `https://` (except `localhost` / `127.0.0.1`). Only `http(s)` links can be opened via the default browser. |
 

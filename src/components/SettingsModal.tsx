@@ -1,18 +1,16 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  CircleCheck,
   ClipboardCheck,
   Fingerprint,
   Globe,
   HardDrive,
   Hash,
-  Info,
+  KeyRound,
   LogOut,
   Minimize2,
   Monitor,
   Moon,
-  ShieldCheck,
   Timer,
   TriangleAlert,
 } from "lucide-react";
@@ -23,6 +21,9 @@ import type { HelloStatus, PinStatus, Settings, SettingsPatch, Versions } from "
 import { cn, serverLabel } from "../lib/utils";
 import { Button, Segmented, Switch } from "./ui/controls";
 import { Modal } from "./ui/Modal";
+import { PinInput } from "./ui/PinInput";
+
+type UnlockMode = "password" | "pin" | "hello";
 
 interface SettingsModalProps {
   open: boolean;
@@ -104,6 +105,7 @@ export function SettingsModal({
   onHelloChange,
   onLogout,
 }: SettingsModalProps) {
+  void dataDir;
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -135,51 +137,13 @@ export function SettingsModal({
       .catch(() => setPinStatus({ enabled: false, attemptsLeft: 0 }));
   }, [open]);
 
-  const savePin = async () => {
-    if (busy) return;
-    if (!/^\d{4,16}$/.test(pinNew)) {
-      setLocalError("The PIN must be 4 to 16 digits (6+ digits recommended).");
-      return;
-    }
-    if (pinNew !== pinConfirm) {
-      setLocalError("The two PINs don’t match.");
-      return;
-    }
-    if (!pinPassword) {
-      setLocalError("Enter your master password to confirm.");
-      return;
-    }
-    setBusy("pin");
-    setLocalError(null);
-    try {
-      const next = await api.pinSet(pinPassword, pinNew);
-      setPinStatus(next);
-      resetPinForm();
-      toast("success", "PIN unlock enabled", "You can now unlock Lemonade with your PIN.");
-    } catch (err) {
-      const message = errorMessage(err);
-      setLocalError(message);
-      setPinPassword("");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const disablePin = async () => {
-    if (busy) return;
-    setBusy("pin");
-    setLocalError(null);
-    try {
-      const next = await api.pinDisable();
-      setPinStatus(next);
-      resetPinForm();
-      toast("info", "PIN unlock disabled", "The sealed PIN credential was wiped from this PC.");
-    } catch (err) {
-      setLocalError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const activeUnlockMode: UnlockMode = pinSetupOpen
+    ? "pin"
+    : pinStatus?.enabled
+      ? "pin"
+      : hello.enabled && hello.available
+        ? "hello"
+        : "password";
 
   const applyPatch = async (key: string, patch: SettingsPatch) => {
     if (busy) return;
@@ -197,34 +161,97 @@ export function SettingsModal({
     }
   };
 
-  const toggleHello = async (enabled: boolean) => {
-    if (busy) return;
-    setBusy("hello");
+  const selectUnlockMode = async (mode: UnlockMode) => {
+    if (busy || mode === activeUnlockMode) return;
     setLocalError(null);
-    try {
-      const next = await api.helloSetEnabled(enabled);
-      onHelloChange(next);
-      onSettingsChange({ ...settings, helloQuickUnlock: next.enabled });
-      if (enabled) {
-        toast(
-          "success",
-          "Windows Hello quick unlock enabled",
-          next.hasCredential
-            ? "You can now unlock with Windows Hello."
-            : "Unlock once with your master password to seal the credential for this PC.",
-        );
-      } else {
-        toast("info", "Windows Hello quick unlock disabled", "The saved credential was wiped from this PC.");
+
+    if (mode === "pin") {
+      setPinSetupOpen(true);
+      return;
+    }
+
+    resetPinForm();
+
+    if (mode === "password") {
+      setBusy("unlock-mode");
+      try {
+        if (pinStatus?.enabled) {
+          const nextPin = await api.pinDisable();
+          setPinStatus(nextPin);
+        }
+        if (hello.enabled) {
+          const nextHello = await api.helloSetEnabled(false);
+          onHelloChange(nextHello);
+          onSettingsChange({ ...settings, helloQuickUnlock: false });
+        }
+        toast("info", "Unlock method updated", "Master password is now required to unlock.");
+      } catch (err) {
+        setLocalError(errorMessage(err));
+      } finally {
+        setBusy(null);
       }
+      return;
+    }
+
+    // mode === "hello"
+    if (!hello.available) {
+      setLocalError(hello.reason || "Windows Hello is not available on this device.");
+      return;
+    }
+    setBusy("hello");
+    try {
+      const nextHello = await api.helloSetEnabled(true);
+      onHelloChange(nextHello);
+      onSettingsChange({ ...settings, helloQuickUnlock: nextHello.enabled });
+      setPinStatus({ enabled: false, attemptsLeft: 5 });
+      toast(
+        "success",
+        "Windows Hello enabled",
+        nextHello.hasCredential
+          ? "You can now unlock with Windows Hello."
+          : "Unlock once with your master password to finish setup.",
+      );
     } catch (err) {
       const code = errorCode(err);
       if (code === "hello_cancelled") {
-        toast("info", "Windows Hello was cancelled", "Nothing was changed.");
+        toast("info", "Windows Hello cancelled", "Nothing was changed.");
       } else {
         const message = errorMessage(err);
         setLocalError(message);
-        toast("error", "Couldn’t change Windows Hello", message);
+        toast("error", "Couldn’t enable Windows Hello", message);
       }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const savePin = async () => {
+    if (busy) return;
+    if (!/^\d{6}$/.test(pinNew)) {
+      setLocalError("Enter a 6-digit PIN.");
+      return;
+    }
+    if (pinNew !== pinConfirm) {
+      setLocalError("The two PINs don’t match.");
+      return;
+    }
+    if (!pinPassword) {
+      setLocalError("Enter your master password to confirm.");
+      return;
+    }
+    setBusy("pin");
+    setLocalError(null);
+    try {
+      const next = await api.pinSet(pinPassword, pinNew);
+      setPinStatus(next);
+      onHelloChange({ ...hello, enabled: false, hasCredential: false });
+      onSettingsChange({ ...settings, helloQuickUnlock: false });
+      resetPinForm();
+      toast("success", "PIN unlock enabled", "You can now unlock Lemonade with your 6-digit PIN.");
+    } catch (err) {
+      const message = errorMessage(err);
+      setLocalError(message);
+      setPinPassword("");
     } finally {
       setBusy(null);
     }
@@ -237,11 +264,11 @@ export function SettingsModal({
     try {
       const next = await api.helloForget();
       onHelloChange(next);
-      toast("success", "Saved credential removed", "Unlock with your master password next time.");
+      toast("success", "Windows Hello reset", "Unlock once with your master password next time.");
     } catch (err) {
       const message = errorMessage(err);
       setLocalError(message);
-      toast("error", "Couldn’t remove credential", message);
+      toast("error", "Couldn’t reset Windows Hello", message);
     } finally {
       setBusy(null);
     }
@@ -268,15 +295,6 @@ export function SettingsModal({
     }
   };
 
-  const helloReady = hello.available;
-  const helloStatusLabel = !hello.available
-    ? "Not available on this PC"
-    : hello.enabled
-      ? hello.hasCredential
-        ? "Enabled · credential sealed"
-        : "Enabled · unlock once to save credential"
-      : "Off";
-
   return (
     <Modal
       open={open}
@@ -285,7 +303,7 @@ export function SettingsModal({
       }}
       title="Settings"
       description={`Signed in to ${serverLabel(serverUrl)} · Lemonade ${versions.app}`}
-      className="max-w-[600px]"
+      className="max-w-[580px]"
       footer={
         <Button variant="ghost" size="sm" onClick={onClose} disabled={loggingOut}>
           Done
@@ -308,12 +326,130 @@ export function SettingsModal({
         ) : null}
       </AnimatePresence>
 
+      <SectionTitle>Unlock method</SectionTitle>
+      <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025]">
+        <Row
+          icon={activeUnlockMode === "pin" ? Hash : activeUnlockMode === "hello" ? Fingerprint : KeyRound}
+          title="How Lemonade unlocks"
+          description={
+            activeUnlockMode === "pin"
+              ? "Unlock with your 6-digit PIN. Five wrong attempts automatically require your master password."
+              : activeUnlockMode === "hello"
+                ? hello.hasCredential
+                  ? "Unlock with Windows Hello (fingerprint, face, or Windows PIN)."
+                  : "Windows Hello is selected — unlock once with your master password to finish setup."
+                : "Your master password is required every time you unlock."
+          }
+          stacked
+        >
+          <Segmented<UnlockMode>
+            value={activeUnlockMode}
+            onChange={(mode) => void selectUnlockMode(mode)}
+            className={cn(busy !== null && "pointer-events-none opacity-60")}
+            options={[
+              { value: "password", label: "Master password" },
+              { value: "pin", label: "PIN" },
+              { value: "hello", label: "Windows Hello" },
+            ]}
+          />
+        </Row>
+
+        {pinStatus?.enabled && !pinSetupOpen ? (
+          <Row icon={Hash} title="6-digit PIN" description="Change your active unlock PIN.">
+            <Button variant="ghost" size="sm" onClick={() => setPinSetupOpen(true)} disabled={busy !== null}>
+              Change PIN
+            </Button>
+          </Row>
+        ) : null}
+
+        <AnimatePresence initial={false}>
+          {pinSetupOpen ? (
+            <motion.form
+              key="pin-form"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden border-b border-white/[0.055]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void savePin();
+              }}
+            >
+              <div className="space-y-4 px-4 py-4">
+                <div>
+                  <p className="mb-2 text-center text-[11.5px] font-medium text-slate-300">
+                    Choose a 6-digit PIN
+                  </p>
+                  <PinInput
+                    value={pinNew}
+                    onChange={setPinNew}
+                    disabled={busy !== null}
+                    autoFocus
+                    label="New PIN"
+                  />
+                </div>
+                <div>
+                  <p className="mb-2 text-center text-[11.5px] font-medium text-slate-300">
+                    Repeat PIN
+                  </p>
+                  <PinInput
+                    value={pinConfirm}
+                    onChange={setPinConfirm}
+                    disabled={busy !== null}
+                    label="Repeat PIN"
+                  />
+                </div>
+                <div className="mx-auto max-w-[310px] space-y-2.5">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={pinPassword}
+                    onChange={(e) => setPinPassword(e.target.value)}
+                    placeholder="Master password (to confirm)"
+                    aria-label="Master password"
+                    className="field"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="ghost" size="sm" onClick={resetPinForm} disabled={busy !== null}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" loading={busy === "pin"} disabled={busy !== null}>
+                      Save PIN
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </motion.form>
+          ) : null}
+        </AnimatePresence>
+
+        {hello.enabled && hello.available && hello.hasCredential && !pinSetupOpen ? (
+          <Row
+            icon={HardDrive}
+            title="Reset Windows Hello"
+            description="Clears saved quick unlock on this PC so you re-enter your master password next time."
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void forgetHello()}
+              loading={busy === "forget"}
+              disabled={busy !== null}
+              className="text-slate-400 hover:text-rose-300"
+            >
+              Reset
+            </Button>
+          </Row>
+        ) : null}
+      </div>
+
       <SectionTitle>Security &amp; privacy</SectionTitle>
       <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025]">
         <Row
           icon={Monitor}
           title="Screen-capture protection"
-          description="Uses WDA_EXCLUDEFROMCAPTURE so recorders, screen shares and snipping tools see a blank window."
+          description="Hides Lemonade from screen recorders, screen shares, and snipping tools."
         >
           <Switch
             checked={settings.captureProtection}
@@ -325,7 +461,7 @@ export function SettingsModal({
         <Row
           icon={Globe}
           title="Website favicons"
-          description="Fetch login icons from your Bitwarden icon server. Off by default because icon requests send item hostnames."
+          description="Fetch login icons from your Bitwarden server. Off by default to keep visited domains private."
         >
           <Switch
             checked={settings.showFavicons}
@@ -334,16 +470,6 @@ export function SettingsModal({
             label="Website favicons"
           />
         </Row>
-        <Row
-          icon={ShieldCheck}
-          title="Localhost-only sidecar"
-          description="bw serve listens on 127.0.0.1 with a random port chosen at launch; secrets never touch the WebView."
-        >
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/[0.07] px-2.5 py-1 text-[10.5px] font-medium text-emerald-200">
-            <CircleCheck className="h-3 w-3" />
-            Active
-          </span>
-        </Row>
       </div>
 
       <SectionTitle>Locking</SectionTitle>
@@ -351,7 +477,7 @@ export function SettingsModal({
         <Row
           icon={Timer}
           title="Auto-lock after inactivity"
-          description="The vault locks and every cached secret is purged from the interface."
+          description="Locks the vault and clears all decrypted items from memory."
           stacked
         >
           <Segmented<number>
@@ -376,7 +502,7 @@ export function SettingsModal({
         <Row
           icon={Moon}
           title="Lock on Windows lock or sleep"
-          description="Locks when the session is locked (Win+L) or the PC suspends."
+          description="Locks automatically when you lock Windows (Win+L) or put your PC to sleep."
         >
           <Switch
             checked={settings.lockOnSuspend}
@@ -392,7 +518,7 @@ export function SettingsModal({
         <Row
           icon={ClipboardCheck}
           title="Clear copied secrets after"
-          description="A Tokio timer verifies the clipboard still holds the copied value (SHA-256) before wiping it."
+          description="Automatically clears copied passwords and codes from the clipboard after the selected delay."
           stacked
         >
           <Segmented<number>
@@ -406,188 +532,12 @@ export function SettingsModal({
         </Row>
       </div>
 
-      <SectionTitle>Unlock methods</SectionTitle>
+      <SectionTitle>Account</SectionTitle>
       <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025]">
-        <Row
-          icon={Hash}
-          title="Unlock with PIN"
-          description="A 4–16 digit PIN (6+ recommended) derives an iterated SHA-256 key for Windows DPAPI. 5 wrong attempts wipe it."
-        >
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "hidden text-right text-[10.5px] leading-4 sm:block",
-                pinStatus?.enabled ? "text-emerald-300/90" : "text-slate-500",
-              )}
-            >
-              {pinStatus?.enabled ? "Enabled" : "Off"}
-            </span>
-            <Switch
-              checked={!!pinStatus?.enabled || pinSetupOpen}
-              disabled={busy !== null || pinStatus === null}
-              onChange={(value) => {
-                if (value) {
-                  setLocalError(null);
-                  setPinSetupOpen(true);
-                } else if (pinStatus?.enabled) {
-                  void disablePin();
-                } else {
-                  resetPinForm();
-                }
-              }}
-              label="Unlock with PIN"
-            />
-          </div>
-        </Row>
-        {pinStatus?.enabled && !pinSetupOpen ? (
-          <Row icon={HardDrive} title="Change PIN" description="Set a new PIN. Your master password is required.">
-            <Button variant="ghost" size="sm" onClick={() => setPinSetupOpen(true)} disabled={busy !== null}>
-              Change
-            </Button>
-          </Row>
-        ) : null}
-        <AnimatePresence initial={false}>
-          {pinSetupOpen ? (
-            <motion.form
-              key="pin-form"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden border-b border-white/[0.055]"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void savePin();
-              }}
-            >
-              <div className="grid grid-cols-2 gap-2.5 px-4 py-3.5 pl-[62px]">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={16}
-                  value={pinNew}
-                  onChange={(e) => setPinNew(e.target.value.replace(/\D/g, "").slice(0, 16))}
-                  placeholder="New PIN (4–16 digits)"
-                  aria-label="New PIN"
-                  className="field mono tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal"
-                  autoFocus
-                />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={16}
-                  value={pinConfirm}
-                  onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 16))}
-                  placeholder="Repeat PIN"
-                  aria-label="Repeat PIN"
-                  className="field mono tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal"
-                />
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={pinPassword}
-                  onChange={(e) => setPinPassword(e.target.value)}
-                  placeholder="Master password (to confirm)"
-                  aria-label="Master password"
-                  className="field col-span-2"
-                />
-                <div className="col-span-2 flex justify-end gap-2">
-                  <Button type="button" variant="ghost" size="sm" onClick={resetPinForm} disabled={busy !== null}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" variant="primary" size="sm" loading={busy === "pin"} disabled={busy !== null}>
-                    Save PIN
-                  </Button>
-                </div>
-              </div>
-            </motion.form>
-          ) : null}
-        </AnimatePresence>
-        <Row
-          icon={Fingerprint}
-          title="Quick unlock with Windows Hello"
-          description={
-            hello.available
-              ? "Verify with your PIN, fingerprint or face, then a DPAPI-sealed master password is released to the local bw service."
-              : hello.reason || "Windows Hello is not set up on this device. Use your master password to unlock."
-          }
-        >
-          <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "hidden text-right text-[10.5px] leading-4 sm:block",
-                hello.enabled && hello.hasCredential ? "text-emerald-300/90" : "text-slate-500",
-              )}
-            >
-              {helloStatusLabel}
-            </span>
-            <Switch
-              checked={hello.enabled && helloReady}
-              disabled={busy !== null || !helloReady}
-              onChange={(value) => void toggleHello(value)}
-              label="Quick unlock with Windows Hello"
-            />
-          </div>
-        </Row>
-        {hello.enabled && helloReady ? (
-          <Row
-            icon={HardDrive}
-            title="Sealed credential"
-            description={
-              hello.hasCredential
-                ? "The encrypted master password lives in %APPDATA%\\Lemonade\\quickunlock.bin and only your Windows account can unseal it."
-                : "No credential is stored yet. The next successful master-password unlock will seal it for quick unlock."
-            }
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void forgetHello()}
-              loading={busy === "forget"}
-              disabled={busy !== null || !hello.hasCredential}
-              className="text-slate-400 hover:text-rose-300"
-            >
-              Forget
-            </Button>
-          </Row>
-        ) : null}
-      </div>
-
-      <SectionTitle>About</SectionTitle>
-      <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025]">
-        <div className="grid grid-cols-3 gap-3 border-b border-white/[0.055] px-4 py-3.5">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-600">Lemonade</p>
-            <p className="mono mt-0.5 text-[12px] text-slate-200">v{versions.app}</p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-600">
-              Bitwarden CLI
-            </p>
-            <p className="mono mt-0.5 text-[12px] text-slate-200">
-              {versions.bw ? `v${versions.bw}` : "bundled"}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-600">Tauri</p>
-            <p className="mono mt-0.5 text-[12px] text-slate-200">v{versions.tauri}</p>
-          </div>
-        </div>
-        <Row
-          icon={Info}
-          title="Profile folder"
-          description="Isolated bw profile (BITWARDENCLI_APPDATA_DIR) plus settings and the optional Hello blob."
-        >
-          <span className="mono block max-w-[170px] truncate text-right text-[10.5px] text-slate-400" title={dataDir}>
-            {dataDir}
-          </span>
-        </Row>
         <Row
           icon={LogOut}
           title="Sign out of this account"
-          description="Locks the vault, clears the clipboard, removes the saved Hello and PIN credentials and logs bw out of this PC."
+          description="Locks the vault, clears the clipboard, and removes your local session from this PC."
         >
           <Button
             variant="ghost"

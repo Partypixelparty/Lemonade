@@ -761,7 +761,11 @@ pub async fn hello_set_enabled(app: AppHandle, enabled: bool) -> Result<HelloSta
     next.hello_quick_unlock = enabled;
     settings::save(&app, &next).map_err(|e| AppError::new("settings_save_failed", e))?;
     *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = next;
-    if !enabled {
+    if enabled {
+        // Only one quick-unlock method can be active at a time.
+        let _pin_guard = state.pin_lock.lock().await;
+        wipe_pin(&app);
+    } else {
         wipe_hello_credential(&app);
     }
     Ok(hello_snapshot(&app))
@@ -884,8 +888,8 @@ fn derive_pin_entropy(salt: &[u8; PIN_SALT_LEN], pin: &str) -> Zeroizing<Vec<u8>
 }
 
 fn valid_pin(pin: &str) -> Result<(), AppError> {
-    if pin.len() < 4 || pin.len() > 16 || !pin.chars().all(|c| c.is_ascii_digit()) {
-        return Err(AppError::new("invalid_pin", "The PIN must be 4 to 16 digits."));
+    if pin.len() != 6 || !pin.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError::new("invalid_pin", "Enter a 6-digit PIN."));
     }
     Ok(())
 }
@@ -1010,6 +1014,19 @@ pub async fn pin_set(app: AppHandle, password: String, pin: String) -> Result<Pi
     std::fs::write(settings::pin_unlock_path(&app), blob)
         .map_err(|e| AppError::new("io_error", e.to_string()))?;
     write_sealed_pin_failures(&app, &salt, 0)?;
+
+    // Only one quick-unlock method can be active at a time: turn off Windows Hello.
+    {
+        let _sguard = state.settings_lock.lock().await;
+        let mut next = state.settings_snapshot();
+        if next.hello_quick_unlock {
+            next.hello_quick_unlock = false;
+            let _ = settings::save(&app, &next);
+            *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = next;
+        }
+        wipe_hello_credential(&app);
+    }
+
     Ok(pin_snapshot(&app))
 }
 

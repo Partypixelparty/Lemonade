@@ -5,9 +5,7 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
-  Hash,
   KeyRound,
-  LoaderCircle,
   LockKeyhole,
   ShieldCheck,
   TriangleAlert,
@@ -19,9 +17,10 @@ import { toast } from "../lib/toast";
 import type { HelloStatus, PinStatus, Settings, VaultStatus } from "../lib/types";
 import { serverLabel } from "../lib/utils";
 import { Logo } from "./Logo";
-import { Button, Segmented } from "./ui/controls";
+import { Button } from "./ui/controls";
+import { PinInput } from "./ui/PinInput";
 
-type UnlockMethod = "password" | "pin" | "hello";
+type ConfiguredMethod = "password" | "pin" | "hello";
 
 interface LockScreenProps {
   vault: VaultStatus;
@@ -57,15 +56,15 @@ export function LockScreen({
   const [busy, setBusy] = useState<"password" | "pin" | "hello" | "logout" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const pinInputRef = useRef<HTMLInputElement>(null);
   const [pinStatus, setPinStatus] = useState<PinStatus | null>(null);
   const [pinValue, setPinValue] = useState("");
-  const [method, setMethod] = useState<UnlockMethod | null>(null);
+  const [usePasswordFallback, setUsePasswordFallback] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const helloReady = hello.available && hello.enabled && hello.hasCredential;
   const pinReady = !!pinStatus?.enabled;
-  const active: UnlockMethod = method ?? "password";
+  const configured: ConfiguredMethod = pinReady ? "pin" : helloReady ? "hello" : "password";
+  const active: ConfiguredMethod = usePasswordFallback ? "password" : configured;
   const email = vault.userEmail ?? "your account";
 
   useEffect(() => {
@@ -75,65 +74,12 @@ export function LockScreen({
       .catch(() => setPinStatus({ enabled: false, attemptsLeft: 0 }));
   }, []);
 
-  // Pick the most convenient configured method once we know what is set up.
   useEffect(() => {
-    if (method === null && pinStatus !== null) {
-      setMethod(helloReady ? "hello" : pinStatus.enabled ? "pin" : "password");
+    if (active === "password") {
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 80);
+      return () => window.clearTimeout(timer);
     }
-  }, [method, pinStatus, helloReady]);
-
-  useEffect(() => {
-    // Focus the field of the selected method as it appears.
-    const timer = window.setTimeout(() => {
-      if (active === "password") inputRef.current?.focus();
-      if (active === "pin") pinInputRef.current?.focus();
-    }, 80);
-    return () => window.clearTimeout(timer);
   }, [active]);
-
-  const switchMethod = (next: UnlockMethod) => {
-    if (busy) return;
-    setError(null);
-    setMethod(next);
-  };
-
-  const handlePin = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    if (pinValue.length < 4) {
-      setError("Enter your PIN (at least 4 digits).");
-      pinInputRef.current?.focus();
-      return;
-    }
-    const attempt = pinValue;
-    setPinValue("");
-    setError(null);
-    setBusy("pin");
-    try {
-      const status = await api.pinUnlock(attempt);
-      if (status.status === "unlocked") {
-        onUnlocked(status);
-      } else if (status.status === "unauthenticated") {
-        onUnauthenticated();
-      } else {
-        setError("The vault is still locked. Try again or use your master password.");
-      }
-    } catch (err) {
-      const code = errorCode(err);
-      if (code === "unauthenticated") {
-        onUnauthenticated();
-        return;
-      }
-      setError(errorMessage(err));
-      if (code === "pin_locked_out" || code === "credential_stale" || code === "no_pin") {
-        setPinStatus({ enabled: false, attemptsLeft: 0 });
-        setMethod("password");
-      }
-    } finally {
-      setBusy(null);
-      window.setTimeout(() => pinInputRef.current?.focus(), 30);
-    }
-  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -144,8 +90,6 @@ export function LockScreen({
       return;
     }
     const attempt = password;
-    // Remove the password from React state immediately; the Rust side wraps it
-    // in Zeroizing<String> and wipes it after `POST /unlock`.
     setPassword("");
     setError(null);
     setBusy("password");
@@ -174,6 +118,50 @@ export function LockScreen({
     }
   };
 
+  const submitPin = async (pinToTry: string) => {
+    if (busy) return;
+    if (pinToTry.length !== 6) {
+      setError("Enter your 6-digit PIN.");
+      return;
+    }
+    setPinValue("");
+    setError(null);
+    setBusy("pin");
+    try {
+      const status = await api.pinUnlock(pinToTry);
+      if (status.status === "unlocked") {
+        onUnlocked(status);
+      } else if (status.status === "unauthenticated") {
+        onUnauthenticated();
+      } else {
+        setError("The vault is still locked. Try again or use your master password.");
+      }
+    } catch (err) {
+      const code = errorCode(err);
+      if (code === "unauthenticated") {
+        onUnauthenticated();
+        return;
+      }
+      setError(errorMessage(err));
+      if (
+        code === "pin_locked_out" ||
+        code === "credential_stale" ||
+        code === "credential_invalid" ||
+        code === "no_pin"
+      ) {
+        setPinStatus({ enabled: false, attemptsLeft: 0 });
+        setUsePasswordFallback(false);
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePinForm = (event: FormEvent) => {
+    event.preventDefault();
+    void submitPin(pinValue);
+  };
+
   const handleHello = async () => {
     if (busy) return;
     setError(null);
@@ -190,7 +178,7 @@ export function LockScreen({
     } catch (err) {
       const code = errorCode(err);
       if (code === "hello_cancelled") {
-        toast("info", "Windows Hello was cancelled", "Use your master password or try again.");
+        toast("info", "Windows Hello was cancelled", "Try again or use your master password.");
       } else if (code === "unauthenticated") {
         onUnauthenticated();
       } else {
@@ -223,6 +211,25 @@ export function LockScreen({
     }
   };
 
+  const errorBanner = (
+    <AnimatePresence initial={false}>
+      {error ? (
+        <motion.div
+          initial={{ opacity: 0, height: 0, marginTop: 0 }}
+          animate={{ opacity: 1, height: "auto", marginTop: 14 }}
+          exit={{ opacity: 0, height: 0, marginTop: 0 }}
+          transition={{ duration: 0.18 }}
+          className="overflow-hidden"
+        >
+          <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-left text-[12px] leading-[18px] text-rose-200">
+            <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
+            <span>{error}</span>
+          </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+
   return (
     <motion.div
       key="lock"
@@ -230,12 +237,12 @@ export function LockScreen({
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.985 }}
       transition={spring}
-      className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-radial-hero"
+      className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-radial-hero p-4"
     >
       {/* Blurred vault silhouette behind the frosted glass card */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <div className="absolute inset-0 flex opacity-[0.42] blur-[4px]">
-          <div className="w-[236px] border-r border-white/[0.06] bg-panel/60 p-6">
+          <div className="w-[210px] border-r border-white/[0.06] bg-panel/60 p-6">
             <div className="mb-7 h-7 w-28 rounded-lg bg-white/[0.08]" />
             {Array.from({ length: 7 }).map((_, i) => (
               <div key={i} className="mb-2.5 flex items-center gap-2.5">
@@ -244,7 +251,7 @@ export function LockScreen({
               </div>
             ))}
           </div>
-          <div className="w-[340px] border-r border-white/[0.06] bg-panel/40 p-4">
+          <div className="w-[290px] border-r border-white/[0.06] bg-panel/40 p-4">
             {FROST_ROWS.map((row, i) => (
               <div key={i} className="mb-3 flex items-center gap-3 rounded-xl bg-white/[0.025] p-3">
                 <div className="h-8 w-8 rounded-lg bg-lemon/20" />
@@ -272,26 +279,26 @@ export function LockScreen({
       <motion.div
         layout
         transition={spring}
-        className="relative z-10 w-[430px] max-w-[92vw]"
+        className="relative z-10 w-[410px] max-w-[92vw]"
       >
-        <div className="glass relative overflow-hidden rounded-[22px] border border-white/[0.09] p-7 shadow-panel">
+        <div className="glass relative overflow-hidden rounded-[22px] border border-white/[0.09] p-6 shadow-panel sm:p-7">
           <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
 
           <div className="flex flex-col items-center text-center">
-            <div className="relative mb-4">
+            <div className="relative mb-3.5">
               <div className="absolute inset-0 -m-2 rounded-2xl bg-lemon/20 blur-xl" />
-              <Logo className="relative h-14 w-14 drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)]" />
+              <Logo className="relative h-14 w-14 rounded-[14px] drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)]" />
             </div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-50">
-              Vault locked
+            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-slate-50">
+              {active === "pin" ? "Enter PIN code" : "Unlock Lemonade"}
             </h1>
-            <p className="mt-1 max-w-[320px] truncate text-[13px] text-slate-400" title={email}>
-              Welcome back, {email}
+            <p className="mt-1 max-w-[320px] truncate text-[12.5px] text-slate-400" title={email}>
+              {email}
             </p>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[10.5px] font-medium text-slate-400">
                 <LockKeyhole className="h-3 w-3 text-lemon" />
-                End-to-end encrypted
+                Encrypted vault
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[10.5px] font-medium text-slate-400">
                 <ShieldCheck className="h-3 w-3 text-emerald-300" />
@@ -300,168 +307,82 @@ export function LockScreen({
             </div>
           </div>
 
-          <div className="mt-5 flex justify-center">
-            <Segmented<UnlockMethod>
-              value={active}
-              onChange={switchMethod}
-              size="sm"
-              fullWidth
-              options={[
-                {
-                  value: "pin",
-                  label: (
-                    <>
-                      <Hash className="h-3.5 w-3.5" />
-                      PIN
-                    </>
-                  ),
-                },
-                {
-                  value: "password",
-                  label: (
-                    <>
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Password
-                    </>
-                  ),
-                },
-                {
-                  value: "hello",
-                  label: (
-                    <>
-                      <Fingerprint className="h-3.5 w-3.5" />
-                      Hello
-                    </>
-                  ),
-                },
-              ]}
-            />
-          </div>
-
           {active === "hello" ? (
-            <div className="mt-5">
-              {helloReady ? (
-                <>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="w-full"
-                    onClick={handleHello}
-                    loading={busy === "hello"}
-                    disabled={busy !== null}
-                  >
-                    {busy === "hello" ? null : <Fingerprint className="h-[18px] w-[18px]" />}
-                    Unlock with Windows Hello
-                  </Button>
-                  <AnimatePresence initial={false}>
-                    {error ? (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                        animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-                        exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                        transition={{ duration: 0.18 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-left text-[12px] leading-[18px] text-rose-200">
-                          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
-                          <span>{error}</span>
-                        </div>
-                      </motion.div>
-                    ) : null}
-                  </AnimatePresence>
-                </>
-              ) : (
-                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-4 text-center">
-                  <p className="text-[12.5px] leading-relaxed text-slate-300">
-                    {!hello.available
-                      ? hello.reason || "Windows Hello is not available on this PC."
-                      : !hello.enabled
-                        ? "Windows Hello quick unlock is turned off. Enable it in Settings after unlocking."
-                        : "Unlock once with your master password to seal your Windows Hello credential."}
-                  </p>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-3"
-                    onClick={() => switchMethod("password")}
-                  >
-                    Use master password
-                  </Button>
-                </div>
-              )}
+            <div className="mt-6">
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
+                onClick={handleHello}
+                loading={busy === "hello"}
+                disabled={busy !== null}
+              >
+                {busy === "hello" ? null : <Fingerprint className="h-[18px] w-[18px]" />}
+                Unlock with Windows Hello
+              </Button>
+              {errorBanner}
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  setError(null);
+                  setUsePasswordFallback(true);
+                }}
+                className="mt-3.5 block w-full text-center text-[11.5px] text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-50"
+              >
+                Use master password instead
+              </button>
             </div>
           ) : active === "pin" ? (
-            pinReady ? (
-              <form onSubmit={handlePin} className="mt-5" noValidate>
-                <div className="relative">
-                  <Hash className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <input
-                    ref={pinInputRef}
-                    type="password"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={16}
-                    value={pinValue}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
-                      setPinValue(digits);
-                      if (error) setError(null);
-                    }}
-                    placeholder="Enter 4–16 digit PIN"
-                    aria-label="Unlock PIN"
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={busy !== null}
-                    className="mono h-11 w-full rounded-xl border border-white/[0.09] bg-white/[0.035] pl-10 pr-4 text-[15px] tracking-[0.25em] text-slate-100 outline-none transition-colors placeholder:font-sans placeholder:text-[14px] placeholder:tracking-normal placeholder:text-slate-500 hover:border-white/[0.14] focus:border-lemon/45 focus:bg-white/[0.06] focus:ring-2 focus:ring-lemon/15 disabled:opacity-60"
-                  />
-                </div>
+            <form onSubmit={handlePinForm} className="mt-6" noValidate>
+              <PinInput
+                value={pinValue}
+                onChange={(next) => {
+                  setPinValue(next);
+                  if (error) setError(null);
+                }}
+                onComplete={(completed) => {
+                  void submitPin(completed);
+                }}
+                disabled={busy !== null}
+                autoFocus
+                label="Unlock PIN"
+              />
 
-                <AnimatePresence initial={false}>
-                  {error ? (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                      animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-                      exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-left text-[12px] leading-4.5 text-rose-200">
-                        <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
-                        <span>{error}</span>
-                      </div>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
+              {errorBanner}
 
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  className="mt-4 w-full"
-                  disabled={busy !== null}
-                  loading={busy === "pin"}
-                >
-                  {busy === "pin" ? null : <LockKeyhole className="h-[17px] w-[17px]" />}
-                  Unlock with PIN
-                </Button>
-              </form>
-            ) : (
-              <div className="mt-5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4 text-center">
-                <p className="text-[12.5px] leading-relaxed text-slate-300">
-                  No PIN is set up yet. Unlock with your master password, then set a 4–16 digit PIN in Settings.
-                </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => switchMethod("password")}
-                >
-                  Use master password
-                </Button>
-              </div>
-            )
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                className="mt-5 w-full"
+                disabled={busy !== null || pinValue.length < 6}
+                loading={busy === "pin"}
+              >
+                {busy === "pin" ? null : <LockKeyhole className="h-[17px] w-[17px]" />}
+                Unlock
+              </Button>
+
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  setError(null);
+                  setPinValue("");
+                  setUsePasswordFallback(true);
+                }}
+                className="mt-3.5 block w-full text-center text-[11.5px] text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-50"
+              >
+                Use master password instead
+              </button>
+            </form>
           ) : (
-            <form onSubmit={handleSubmit} className="mt-5" noValidate>
+            <form onSubmit={handleSubmit} className="mt-6" noValidate>
+              {hello.enabled && hello.available && !hello.hasCredential ? (
+                <p className="mb-3 rounded-lg border border-lemon/20 bg-lemon/[0.06] px-3 py-2 text-center text-[11.5px] text-lemon-soft">
+                  Enter your master password once to finish enabling Windows Hello.
+                </p>
+              ) : null}
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
@@ -490,22 +411,7 @@ export function LockScreen({
                 </button>
               </div>
 
-              <AnimatePresence initial={false}>
-                {error ? (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                    animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-                    exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-3 py-2 text-left text-[12px] leading-4.5 text-rose-200">
-                      <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-rose-300" />
-                      <span>{error}</span>
-                    </div>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+              {errorBanner}
 
               <Button
                 type="submit"
@@ -518,14 +424,26 @@ export function LockScreen({
                 {busy === "password" ? null : <LockKeyhole className="h-[17px] w-[17px]" />}
                 Unlock vault
               </Button>
+
+              {usePasswordFallback && configured !== "password" ? (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setError(null);
+                    setPassword("");
+                    setUsePasswordFallback(false);
+                  }}
+                  className="mt-3.5 block w-full text-center text-[11.5px] text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-50"
+                >
+                  {configured === "pin" ? "Back to PIN" : "Back to Windows Hello"}
+                </button>
+              ) : null}
             </form>
           )}
 
-          <div className="mt-5 flex items-center justify-between gap-2 border-t border-hairline pt-4 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <LoaderCircle className="hidden h-3 w-3" />
-              Locks after {settings.autoLockMinutes} min idle
-            </span>
+          <div className="mt-5 flex items-center justify-between gap-2 border-t border-hairline pt-3.5 text-[11px] text-slate-500">
+            <span>Locks after {settings.autoLockMinutes} min idle</span>
             <button
               type="button"
               onClick={handleLogout}
@@ -540,14 +458,6 @@ export function LockScreen({
             </button>
           </div>
         </div>
-
-        <p className="mt-4 text-center text-[11px] leading-relaxed text-slate-500">
-          {active === "hello"
-            ? "Windows Hello verifies it is you, then releases a DPAPI-sealed credential to the local bw service."
-            : active === "pin"
-              ? "Your PIN derives an iterated SHA-256 key for Windows DPAPI; 5 wrong tries in Lemonade wipe it."
-              : "Your master password is sent only to the bundled Bitwarden CLI running on this PC."}
-        </p>
       </motion.div>
     </motion.div>
   );
