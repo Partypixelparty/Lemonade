@@ -25,7 +25,7 @@ Lemonade does **not** re-implement cryptography, vault syncing, or TOTP algorith
 
 ### Key Features
 
-- **Single Active Unlock Method** — Choose between **Master Password**, a **6-Digit PIN** (with individual visible digit boxes), or **Windows Hello** (fingerprint, face, or Windows PIN). Only one unlock method is active at a time.
+- **Single Active Unlock Method** — Choose between **Master Password**, a **6-Digit PIN** (with 6 masked digit boxes), or **Windows Hello** (fingerprint, face, or Windows PIN). Only one unlock method is active at a time.
 - **3-Pane Vault Workspace** — Customizable sidebar (collapsible icon rail, Favorites, Types, Folders, inline Password/Passphrase Generator), virtualized item list (`@tanstack/react-virtual`), and a detailed inspector.
 - **Full Lossless CRUD** — Create, edit, favorite, and delete Logins (multiple URIs with match rules, passwords, TOTP secrets), Cards, Identities, Secure Notes, and Custom Fields without dropping server metadata (`reprompt`, `collectionIds`, `attachments`, `passwordHistory`, linked fields).
 - **Live TOTP Authenticator Ring** — 30-second countdown ring powered by `GET /object/totp/:id` from the local `bw` service.

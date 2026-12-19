@@ -13,9 +13,8 @@ interface PinInputProps {
 }
 
 /**
- * Six-box grouped PIN input inspired by Proton Pass: displays typed digits
- * clearly in 3+3 rounded tiles with automatic focus advance, backspace stepping
- * and multi-digit paste support.
+ * Six-box grouped PIN input inspired by Proton Pass: masks each digit in 3+3
+ * rounded tiles with automatic focus advance, backspace stepping and paste.
  */
 export function PinInput({
   value,
@@ -56,7 +55,7 @@ export function PinInput({
         ref={(el) => {
           refs.current[index] = el;
         }}
-        type="text"
+        type="password"
         inputMode="numeric"
         pattern="[0-9]*"
         maxLength={1}
@@ -113,7 +112,7 @@ export function PinInput({
           if (pasted.length === length) onComplete?.(pasted);
         }}
         className={cn(
-          "mono h-12 w-10 rounded-xl border text-center text-[19px] font-semibold text-slate-50 outline-none transition-all duration-150 caret-lemon sm:w-11",
+          "h-12 w-10 rounded-xl border text-center text-[22px] font-semibold leading-none text-slate-50 outline-none transition-all duration-150 caret-lemon sm:w-11",
           digit
             ? "border-white/[0.22] bg-white/[0.06]"
             : "border-white/[0.10] bg-white/[0.03]",

@@ -118,28 +118,28 @@ export function Titlebar({
       data-tauri-drag-region
       className="relative z-30 flex h-10 shrink-0 select-none items-stretch border-b border-hairline bg-[#0B0D10]/95"
     >
-      {/* Brand */}
+      {/* Brand (left spacer balances right actions so search stays centered) */}
       <div
         data-tauri-drag-region
-        className="flex w-[68px] shrink-0 items-center gap-2 pl-3 pr-2 lg:w-[212px] lg:pl-3.5 xl:w-[236px]"
+        className="flex min-w-0 flex-1 items-center gap-2 pl-3 pr-2 lg:pl-3.5"
       >
         <span data-tauri-drag-region className="pointer-events-none flex items-center gap-2">
           <Logo className="h-[19px] w-[19px] shrink-0" />
-          <span className="hidden text-[13px] font-semibold tracking-[-0.01em] text-slate-100 lg:inline">
+          <span className="hidden text-[13px] font-semibold tracking-[-0.01em] text-slate-100 sm:inline">
             Lemonade
           </span>
           {serverLabelText && unlocked ? (
-            <span className="ml-1 hidden rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5 text-[10px] font-medium text-slate-500 xl:inline">
+            <span className="ml-1 hidden rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5 text-[10px] font-medium text-slate-500 lg:inline">
               {serverLabelText}
             </span>
           ) : null}
         </span>
       </div>
 
-      {/* Search */}
-      <div className="flex min-w-0 flex-1 items-center" data-tauri-drag-region>
+      {/* Centered Search */}
+      <div className="flex w-[min(380px,38vw)] min-w-[180px] shrink-0 items-center justify-center px-2" data-tauri-drag-region>
         {unlocked ? (
-          <div className="relative w-full max-w-[420px]">
+          <div className="relative w-full">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
               ref={searchInputRef}
@@ -186,7 +186,7 @@ export function Titlebar({
       </div>
 
       {/* Actions */}
-      <div className="flex items-stretch">
+      <div className="flex min-w-0 flex-1 items-stretch justify-end" data-tauri-drag-region>
         {unlocked ? (
           <>
             <button
