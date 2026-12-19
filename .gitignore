@@ -1,0 +1,20 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies / build output
+node_modules
+dist
+dist-ssr
+*.local
+
+# Rust / Tauri
+src-tauri/target
+src-tauri/gen/schemas
+*.bak
+
+# Prebuilt binaries & large sidecar executables (exceed GitHub 100 MB limit;
+# download the official Bitwarden CLI via scripts/fetch-bw.ps1)
+release/
+src-tauri/binaries/*.exe
