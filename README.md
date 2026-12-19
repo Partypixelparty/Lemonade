@@ -6,6 +6,8 @@
 
 **A fast, native Windows desktop client for Bitwarden & Vaultwarden.**
 
+*When life gives you lemons (or Bitwarden), make Lemonade.* 🍋
+
 Built with **Tauri v2**, **Rust**, and **React 19** — wrapping the official **Bitwarden CLI (`bw`)** in a dark-first, frameless Windows UI with native security hardening.
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-F5D547?style=flat-square)](LICENSE)
